@@ -1,0 +1,94 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: featureflow
+      POSTGRES_USER: featureflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-featureflow-local-only}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U featureflow -d featureflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    command: sh -c "alembic upgrade head && python -m scripts.seed_demo && uvicorn featureflow.main:app --host 0.0.0.0 --port 8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://featureflow:${POSTGRES_PASSWORD:-featureflow-local-only}@db:5432/featureflow
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-local-admin-change-me}
+      LOG_LEVEL: INFO
+      DEMO_SDK_KEY_FILE: /run/featureflow/demo-sdk-key
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - demo_secret:/run/featureflow
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+
+  dashboard:
+    build: .
+    command: streamlit run dashboard/app.py --server.address=0.0.0.0 --server.port=8501
+    environment:
+      API_URL: http://api:8000
+      PUBLIC_API_URL: http://localhost:8000
+      DASHBOARD_API_KEY: ${ADMIN_API_KEY:-local-admin-change-me}
+      DEMO_API_URL: http://demo:8010
+      STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+    ports:
+      - "8501:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health')",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  demo:
+    build: .
+    command: uvicorn examples.demo_app.main:app --host 0.0.0.0 --port 8010
+    environment:
+      API_URL: http://api:8000
+      DEMO_SDK_KEY_FILE: /run/featureflow/demo-sdk-key
+      SDK_REFRESH_INTERVAL_SECONDS: ${SDK_REFRESH_INTERVAL_SECONDS:-5}
+      SDK_MAX_STALE_SECONDS: ${SDK_MAX_STALE_SECONDS:-300}
+    ports:
+      - "8010:8010"
+    volumes:
+      - demo_secret:/run/featureflow:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import json,urllib.request; data=json.load(urllib.request.urlopen('http://localhost:8010/demo/health')); raise SystemExit(0 if data['status']=='ok' else 1)",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  postgres_data:
+  demo_secret:
