@@ -24,3 +24,8 @@ Implemented routes:
 Collection endpoints support bounded limit/offset pagination. Configuration
 updates may include `expected_version`; stale versions return 409. SDK config
 delivery uses ETag/If-None-Match and responds 304 for an unchanged version.
+Bulk simulator `enabled` counts true results for BOOLEAN flags. For JSON flags,
+it counts evaluations that received a configured value through a matching rule
+or default/rollout path; it does not infer enablement from whether the JSON
+value happens to be truthy. Kill-switch, rollout-miss, and unavailable results
+are counted as disabled.
