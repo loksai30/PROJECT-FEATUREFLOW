@@ -231,6 +231,71 @@ def test_bulk_simulator_expands_stable_cohort(api_client, admin_headers):
     assert at_25.json()["difference_percentage"] is not None
 
 
+def test_bulk_simulator_counts_served_json_values_not_truthiness(api_client, admin_headers):
+    env = api_client.post(
+        "/api/environments", headers=admin_headers, json={"name": "json-simulator"}
+    ).json()
+    flag = api_client.post(
+        "/api/flags",
+        headers=admin_headers,
+        json={"key": "json_rollout", "name": "JSON rollout", "type": "JSON"},
+    ).json()
+    version = api_client.get(f"/api/environments/{env['id']}", headers=admin_headers).json()[
+        "config_version"
+    ]
+    configured = api_client.put(
+        f"/api/environments/{env['id']}/flags/{flag['id']}",
+        headers=admin_headers,
+        json={
+            "enabled": True,
+            "default_value": {},
+            "rollout_percentage": 100,
+            "expected_version": version,
+            "rules": [],
+        },
+    )
+    assert configured.status_code == 200
+    payload = {
+        "environment_id": env["id"],
+        "flag_key": flag["key"],
+        "context": {},
+        "user_count": 100,
+    }
+
+    at_100 = api_client.post("/api/simulator/bulk-evaluate", headers=admin_headers, json=payload)
+    assert at_100.status_code == 200
+    assert at_100.json()["enabled"] == 100
+    assert at_100.json()["actual_percentage"] == 100
+
+    at_0 = api_client.post(
+        "/api/simulator/bulk-evaluate",
+        headers=admin_headers,
+        json={**payload, "rollout_percentage": 0},
+    )
+    assert at_0.status_code == 200
+    assert at_0.json()["enabled"] == 0
+    assert at_0.json()["actual_percentage"] == 0
+
+    disabled = api_client.put(
+        f"/api/environments/{env['id']}/flags/{flag['id']}",
+        headers=admin_headers,
+        json={
+            "enabled": False,
+            "default_value": {},
+            "expected_version": configured.json()["version"],
+            "rules": [],
+        },
+    )
+    assert disabled.status_code == 200
+    killed = api_client.post(
+        "/api/simulator/bulk-evaluate",
+        headers=admin_headers,
+        json={**payload, "rollout_percentage": 100},
+    )
+    assert killed.status_code == 200
+    assert killed.json()["enabled"] == 0
+
+
 def test_archived_flag_delete_is_revisioned(api_client, admin_headers):
     env = api_client.post(
         "/api/environments", headers=admin_headers, json={"name": "delete-env"}

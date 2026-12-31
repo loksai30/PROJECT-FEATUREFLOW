@@ -1091,6 +1091,12 @@ def simulate(
     )
 
 
+def _simulated_as_enabled(details: dict[str, Any], flag_type: str) -> bool:
+    if flag_type == "JSON":
+        return details.get("reason") in {"rule_match", "default_value", "rollout_match"}
+    return details.get("value") is True
+
+
 @app.post("/api/simulator/bulk-evaluate")
 def bulk_simulate(
     data: SimulateInput, _: str = Depends(_admin), db: Session = Depends(get_db)
@@ -1117,7 +1123,7 @@ def bulk_simulate(
             flag_key=data.flag_key, flag=wire, context=context, default=False, salt=env.rollout_salt
         )
         result.append({"user_id": context["user_id"], **details})
-    enabled = sum(isinstance(item["value"], bool) and item["value"] for item in result)
+    enabled = sum(_simulated_as_enabled(item, flag.flag_type) for item in result)
     expected = (
         data.rollout_percentage
         if data.rollout_percentage is not None

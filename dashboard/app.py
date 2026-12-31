@@ -414,7 +414,8 @@ elif page == "Simulator":
                 if result:
                     cols = st.columns(5)
                     cols[0].metric("Users", result["total"])
-                    cols[1].metric("Enabled", result["enabled"])
+                    enabled_label = "Enabled" if chosen["type"] == "BOOLEAN" else "Served values"
+                    cols[1].metric(enabled_label, result["enabled"])
                     cols[2].metric("Actual", f"{result['actual_percentage']:.2f}%")
                     cols[3].metric("Expected", f"{result['expected_percentage'] or 0:.2f}%")
                     difference = result["difference_percentage"]
