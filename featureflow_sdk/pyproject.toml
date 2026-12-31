@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "featureflow-sdk"
+version = "0.1.0"
+description = "Local-evaluation Python SDK for FeatureFlow"
+requires-python = ">=3.12"
+dependencies = ["httpx==0.28.1"]
+
+[tool.setuptools]
+packages = ["featureflow_sdk"]
+package-dir = { featureflow_sdk = "." }

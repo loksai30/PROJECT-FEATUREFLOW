@@ -1,0 +1,86 @@
+# Local desktop deployment and verification steps
+
+This runbook starts FeatureFlow, its PostgreSQL database, management dashboard,
+and SDK-backed checkout demo on a developer workstation. Commands below run
+from the repository root. Docker Desktop (or Docker Engine with Compose v2) and
+Git are required; the manual path also requires Python 3.12.
+
+## Docker Desktop (recommended)
+
+1. Install Git and Docker Desktop for your operating system. Start Docker
+   Desktop, wait until its engine reports "Running", and verify in a terminal:
+   `docker info` and `docker compose version`.
+2. Clone the repository and enter it:
+   `git clone https://github.com/loksai30/PROJECT-FEATUREFLOW.git`
+   then `cd PROJECT-FEATUREFLOW`.
+3. Create local settings: copy `.env.example` to `.env`. Replace
+   `ADMIN_API_KEY` and `DASHBOARD_API_KEY` with the same long, private random
+   value. The Docker Compose defaults are for local demonstration only.
+4. Build and start all services:
+   `docker compose up --build -d`
+5. Wait for healthy status:
+   `docker compose ps`
+   The database must be healthy and the API must pass its `/ready` health
+   check. First startup downloads PostgreSQL and builds the Python image, so it
+   may take several minutes.
+6. Open the dashboard at `http://localhost:8501`. It is preloaded with
+   Development, Staging, Production, sample feature flags, and configuration
+   history. Select an environment in the left navigation.
+7. Open API documentation at `http://localhost:8000/docs`. For administrative
+   requests, send `X-Admin-API-Key` with the value configured in `.env`.
+8. Open the checkout demo at `http://localhost:8010/demo/checkout`. Try
+   `?user_id=user-100&plan=premium&country=IN`; inspect `/demo/features`,
+   `/demo/configuration`, and `/demo/health` on port 8010.
+9. In the dashboard, change `new_checkout` in Development, save, and observe
+   the configuration version update. The SDK refreshes from the control plane
+   on its polling interval and the demo checkout uses the updated local SDK
+   snapshot; no demo source change or redeploy is required.
+10. To stop the application without deleting data, run
+    `docker compose down`. To start it again, run `docker compose up -d`.
+    Database and demo-key volumes persist.
+11. To remove the local database and demo credentials and start from scratch,
+    first stop services, then run `docker compose down -v`. This is destructive:
+    it removes FeatureFlow's local PostgreSQL data and generated demo SDK key.
+12. Useful diagnostics:
+    `docker compose logs -f api`,
+    `docker compose logs -f dashboard`,
+    `docker compose logs -f demo`,
+    and `docker compose logs -f db`.
+
+## Python development without containers
+
+1. Install Python 3.12 and PostgreSQL 16+, start PostgreSQL, and create a
+   database/user. Set `DATABASE_URL` in `.env` to a
+   `postgresql+psycopg://user:password@localhost:5432/featureflow` URL.
+2. Create and activate a virtual environment:
+   `python3.12 -m venv .venv`; on Linux/macOS run
+   `source .venv/bin/activate`; on Windows PowerShell run
+   `.venv\Scripts\Activate.ps1`.
+3. Install project and development dependencies: `pip install -e '.[dev]'`.
+   To install only the reusable SDK distribution separately, run
+   `pip install ./featureflow_sdk`.
+4. Copy `.env.example` to `.env`; configure `DATABASE_URL` and a private
+   `ADMIN_API_KEY`.
+5. Apply schema migrations: `alembic upgrade head`.
+6. Seed environments, demonstration flags, and a development SDK key:
+   `python -m scripts.seed_demo`. The one-time key for the standalone demo is
+   written with restrictive file permissions to `.demo-sdk-key`. To use a
+   different path, set `DEMO_SDK_KEY_FILE` before running the seed command.
+7. Start the API in a terminal:
+   `uvicorn featureflow.main:app --reload --port 8000`.
+8. In a second terminal using the same environment, start Streamlit:
+   `streamlit run dashboard/app.py`.
+9. Start the example in a third terminal after setting `API_URL`,
+   `DEMO_SDK_KEY`, and `DEMO_ENVIRONMENT=development`:
+   `DEMO_SDK_KEY_FILE=.demo-sdk-key uvicorn examples.demo_app.main:app --reload --port 8010`.
+10. Open the same dashboard/API/demo URLs from the Docker Desktop instructions.
+    Stop each foreground command with Ctrl+C.
+
+## Run checks
+
+From the activated virtual environment: `ruff check .`, `ruff format --check .`,
+and `pytest --cov=featureflow --cov=featureflow_sdk`. With PostgreSQL available,
+set `DATABASE_URL`, apply `alembic upgrade head`, then run tests to include the
+PostgreSQL readiness and write smoke check. For the disposable Docker-based
+test stack use `docker compose -p featureflow-test -f docker-compose.test.yml up --build --abort-on-container-exit`,
+then `docker compose -p featureflow-test -f docker-compose.test.yml down -v`.
